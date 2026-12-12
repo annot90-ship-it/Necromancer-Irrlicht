@@ -15,9 +15,14 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: source
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          path: source
 
       - name: Download and verify Irrlicht SDK
         shell: pwsh
@@ -72,6 +77,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Necromancer-Windows-x86
-          path: out/Necromancer-Windows-x86.zip
+          path: source/out/Necromancer-Windows-x86.zip
           if-no-files-found: error
           retention-days: 14
