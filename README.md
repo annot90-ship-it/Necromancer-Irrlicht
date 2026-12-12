@@ -1,1 +1,1 @@
-# Necromancer-Irrlicht.
+# Necromancer-Irrlicht
