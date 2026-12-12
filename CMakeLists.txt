@@ -23,19 +23,19 @@ find_library(IRRLICHT_LIBRARY
 )
 
 add_executable(Necromancer WIN32 src/main.cpp)
-target_include_directories(NecromancerPrototype PRIVATE "${IRRLICHT_INCLUDE_DIR}")
-target_link_libraries(NecromancerPrototype PRIVATE "${IRRLICHT_LIBRARY}")
+target_include_directories(Necromancer PRIVATE "${IRRLICHT_INCLUDE_DIR}")
+target_link_libraries(Necromancer PRIVATE "${IRRLICHT_LIBRARY}")
 
 if(WIN32)
-    target_link_libraries(NecromancerPrototype PRIVATE d3d9 dinput8 dxguid winmm)
+    target_link_libraries(Necromancer PRIVATE d3d9 dinput8 dxguid winmm)
 endif()
 
 if(MSVC)
-    target_compile_options(NecromancerPrototype PRIVATE /W4 /permissive-)
+    target_compile_options(Necromancer PRIVATE /W4 /permissive-)
 else()
-    target_compile_options(NecromancerPrototype PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(Necromancer PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-set_target_properties(NecromancerPrototype PROPERTIES
-    OUTPUT_NAME "NecromancerPrototype"
+set_target_properties(Necromancer PROPERTIES
+    OUTPUT_NAME "Necromancer"
 )
