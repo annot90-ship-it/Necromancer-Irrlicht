@@ -18,3 +18,11 @@
 
 ## Safety
 The original Godot repository is separate and untouched. The main branch of this repository is unchanged by this prototype work.
+
+## Full-game port audit
+
+See `PORTING_PLAN.md` for the verified source inventory and staged parity
+requirements. The Godot project is the source of truth; the legacy Three.js
+implementation must not be mixed into the port. The existing build remains a
+combat/performance harness only. Original world, models, UI, minimap, talents,
+inventory, and controls are not yet ported. No full-game parity claim is made.
