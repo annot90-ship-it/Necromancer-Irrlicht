@@ -22,7 +22,7 @@ find_library(IRRLICHT_LIBRARY
     REQUIRED
 )
 
-add_executable(Necromancer WIN32 src/main.cpp)
+add_executable(Necromancer src/main.cpp)
 target_include_directories(Necromancer PRIVATE "${IRRLICHT_INCLUDE_DIR}")
 target_link_libraries(Necromancer PRIVATE "${IRRLICHT_LIBRARY}")
 
