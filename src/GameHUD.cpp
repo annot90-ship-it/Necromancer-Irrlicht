@@ -4557,7 +4557,7 @@ void GameHUD::set_ability_tooltip(const ActionAbilityDef& def) {
         const float cooldown = m_world ? m_world->get_ability_max_cooldown(def.cd_key) : 0.0f;
         if (cooldown > 0.0f) m_tooltip.sub += " · Перезарядка: " + std::to_string(static_cast<int>(std::lround(cooldown))) + " сек.";
     }
-    const std::vector<int> ability_line_widths(20, 320);
+    const std::vector<int> ability_line_widths(20, 290);
     const auto ability_lines = wrap_utf8_lines(m_font_11, def.desc, ability_line_widths);
     for (const std::string& line : ability_lines) {
         if (!m_tooltip.stats.empty()) m_tooltip.stats += "\n";
