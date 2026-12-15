@@ -366,7 +366,8 @@ Item LootSystem::make_caught_fish(int zone_level) {
 
     const int weight_g = randi_range(220, 4800) + z * 350;
     const float r_mult = rarity_mult(rarity);
-    const int gold_val = std::max(6, static_cast<int>(std::lround((7.0f + static_cast<float>(z) * 4.8f) * r_mult)));
+    const int gold_val = std::max(1, static_cast<int>(std::lround(
+        ((7.0f + static_cast<float>(z) * 4.8f) * r_mult) / 70.0f)));
 
     Item fish;
     fish.uid = next_uid("fish");

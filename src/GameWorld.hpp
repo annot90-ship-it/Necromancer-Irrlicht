@@ -70,6 +70,10 @@ struct MinionUnit {
     int cached_target_idx = -1;
     float form_local_x = 0.0f;
     float form_local_z = -2.5f;
+    irr::core::vector3df patrol_target{0, 0, 0};
+    float patrol_phase = 0.0f;
+    float patrol_wait_timer = 0.0f;
+    bool patrol_has_target = false;
 
     irr::scene::ISceneNode* root = nullptr;
     irr::scene::IAnimatedMeshSceneNode* anim_node = nullptr;
@@ -228,7 +232,8 @@ enum class MinionCommandMode {
     FocusTarget = 0,
     AutoAggro = 1,
     DefendNecromancer = 2,
-    FollowOnly = 3
+    FollowOnly = 3,
+    Patrol = 4
 };
 
 struct ActiveQuestState {
@@ -669,7 +674,7 @@ private:
     float m_admin_minion_damage = 1.0f;
     int m_talent_points = 1;
     int m_kills_count = 0;
-    int m_player_gold = 25;
+    int m_player_gold = 500;
     bool m_auto_loot_enabled = false;
     std::unordered_map<std::string, int> m_talent_ranks;
     std::unordered_map<std::string, ModelAdjustment> m_model_adjustments;
@@ -710,7 +715,7 @@ private:
     bool m_auto_fishing_enabled = false;
     float m_auto_fishing_restart_timer = 0.0f;
     float m_fishing_phase_timer = 0.0f;
-    float m_fishing_wait_duration = 4.0f;
+    float m_fishing_wait_duration = 10.0f;
     float m_fishing_bite_remaining = 0.0f;
     float m_fishing_splash_timer = 0.0f;
     int m_fishing_zone_level = 1;

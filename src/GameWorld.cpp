@@ -2398,6 +2398,8 @@ void GameWorld::command_minions_attack() {
     for (auto& u : m_minions) {
         u.cached_target_idx = m_forced_target_enemy_idx;
         u.ai_timer = 0.0f;
+        u.patrol_has_target = false;
+        u.patrol_wait_timer = 0.0f;
     }
     spawn_pulse_ring(tgt.pos, color_f(0.98f, 0.28f, 0.22f), 1.45f);
     push_toast("Миньоны атакуют: " + tgt.enemy_name);
@@ -2417,10 +2419,16 @@ void GameWorld::set_minion_command_mode(MinionCommandMode mode) {
         u.ai_timer = 0.0f;
         u.pending_target_idx = -1;
         u.windup_timer = 0.0f;
+        u.patrol_has_target = false;
+        u.patrol_wait_timer = 0.0f;
     }
     if (m_audio) m_audio->play_ui_click();
 
-    if (mode == MinionCommandMode::AutoAggro) {
+    if (mode == MinionCommandMode::Patrol) {
+        push_toast(m_minions.empty()
+            ? "Режим миньонов: Патрулирование (призовите отряд)"
+            : "Миньоны патрулируют сушу вокруг некроманта в радиусе 10 м");
+    } else if (mode == MinionCommandMode::AutoAggro) {
         push_toast(m_minions.empty()
             ? "Режим миньонов: Автоагрессия (призовите отряд)"
             : "Режим миньонов: Автоагрессия — каждый атакует ближайшего врага");
@@ -2437,6 +2445,20 @@ void GameWorld::set_minion_command_mode(MinionCommandMode mode) {
 
 void GameWorld::update_minions(float delta) {
     if (m_on_raft) return;
+    auto is_dry_position = [](float x, float z) {
+        return WorldData::get_water_level_at(x, z) <= -500.0f;
+    };
+    auto is_dry_path = [&](float from_x, float from_z, float to_x, float to_z) {
+        const float dx = to_x - from_x;
+        const float dz = to_z - from_z;
+        const float distance = std::hypot(dx, dz);
+        const int steps = std::max(1, static_cast<int>(std::ceil(distance / 0.65f)));
+        for (int step = 1; step <= steps; ++step) {
+            const float t = static_cast<float>(step) / static_cast<float>(steps);
+            if (!is_dry_position(from_x + dx * t, from_z + dz * t)) return false;
+        }
+        return true;
+    };
     const float p_yaw = m_model_yaw;
     const float pr_sq = m_player_pos.X * m_player_pos.X + m_player_pos.Z * m_player_pos.Z;
     const bool in_safe = (pr_sq <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS);
@@ -2475,7 +2497,8 @@ void GameWorld::update_minions(float delta) {
         u.clip_hold_timer = std::max(0.0f, u.clip_hold_timer - delta);
         u.ai_timer -= delta;
 
-        if (m_minion_command_mode == MinionCommandMode::FollowOnly) {
+        if (m_minion_command_mode == MinionCommandMode::FollowOnly ||
+            m_minion_command_mode == MinionCommandMode::Patrol) {
             u.cached_target_idx = -1;
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
@@ -2613,7 +2636,45 @@ void GameWorld::update_minions(float delta) {
         float desired_move_speed = u.move_speed * move_speed_mult;
         const float eff_run_speed = u.run_speed * move_speed_mult;
 
-        if (u.cached_target_idx >= 0 && u.action_lock_timer <= 0.0f) {
+        if (m_minion_command_mode == MinionCommandMode::Patrol && u.action_lock_timer <= 0.0f) {
+            u.patrol_wait_timer = std::max(0.0f, u.patrol_wait_timer - delta);
+            if (u.patrol_has_target &&
+                std::hypot(u.patrol_target.X - m_player_pos.X, u.patrol_target.Z - m_player_pos.Z) > 10.0f) {
+                u.patrol_has_target = false;
+            }
+            if (u.patrol_has_target &&
+                std::hypot(u.patrol_target.X - u.pos.X, u.patrol_target.Z - u.pos.Z) <= 0.85f) {
+                u.patrol_has_target = false;
+                u.patrol_wait_timer = randf_range(0.8f, 2.0f);
+            }
+            if (!u.patrol_has_target && u.patrol_wait_timer <= 0.0f) {
+                bool found_patrol_point = false;
+                for (int attempt = 0; attempt < 18; ++attempt) {
+                    const float angle = u.patrol_phase + static_cast<float>(attempt) * 0.71f;
+                    const float radius = randf_range(4.0f, 10.0f);
+                    const float patrol_x = m_player_pos.X + std::cos(angle) * radius;
+                    const float patrol_z = m_player_pos.Z + std::sin(angle) * radius;
+                    if (!is_dry_position(patrol_x, patrol_z) ||
+                        !is_dry_path(u.pos.X, u.pos.Z, patrol_x, patrol_z)) {
+                        continue;
+                    }
+                    u.patrol_target.set(patrol_x, effective_ground_y(patrol_x, patrol_z), patrol_z);
+                    u.patrol_has_target = true;
+                    u.patrol_phase += 2.39996323f;
+                    found_patrol_point = true;
+                    break;
+                }
+                if (!found_patrol_point) u.patrol_wait_timer = 0.65f;
+            }
+            if (u.patrol_has_target) {
+                desired_pos = u.patrol_target;
+                if (std::hypot(desired_pos.X - u.pos.X, desired_pos.Z - u.pos.Z) > 0.65f) {
+                    want_run = false;
+                    desired_move_speed = 1.65f;
+                    should_move = true;
+                }
+            }
+        } else if (u.cached_target_idx >= 0 && u.action_lock_timer <= 0.0f) {
             const EnemyUnit& tgt = m_enemies[static_cast<size_t>(u.cached_target_idx)];
             const size_t ti = static_cast<size_t>(u.cached_target_idx);
             const int total_slots = std::max(1, is_ranged ? ranged_slot_total[ti] : melee_slot_total[ti]);
@@ -2688,8 +2749,17 @@ void GameWorld::update_minions(float delta) {
             u.vel.Z = move_toward_f(u.vel.Z, 0.0f, 26.0f * delta);
         }
 
-        u.pos.X += u.vel.X * delta;
-        u.pos.Z += u.vel.Z * delta;
+        const float next_x = u.pos.X + u.vel.X * delta;
+        const float next_z = u.pos.Z + u.vel.Z * delta;
+        if (m_minion_command_mode == MinionCommandMode::Patrol && !is_dry_position(next_x, next_z)) {
+            u.vel.X = 0.0f;
+            u.vel.Z = 0.0f;
+            u.patrol_has_target = false;
+            u.patrol_wait_timer = 0.45f;
+        } else {
+            u.pos.X = next_x;
+            u.pos.Z = next_z;
+        }
     }
 
     // Remove fallen minions after windups/timers
@@ -2718,10 +2788,17 @@ void GameWorld::update_minions(float delta) {
                 }
                 const float d = std::sqrt(d2);
                 const float push = (min_sep - d) * 0.5f;
-                m_minions[a].pos.X += (sx / d) * push;
-                m_minions[a].pos.Z += (sz / d) * push;
-                m_minions[b].pos.X -= (sx / d) * push;
-                m_minions[b].pos.Z -= (sz / d) * push;
+                const float ax = m_minions[a].pos.X + (sx / d) * push;
+                const float az = m_minions[a].pos.Z + (sz / d) * push;
+                const float bx = m_minions[b].pos.X - (sx / d) * push;
+                const float bz = m_minions[b].pos.Z - (sz / d) * push;
+                if (m_minion_command_mode != MinionCommandMode::Patrol ||
+                    (is_dry_position(ax, az) && is_dry_position(bx, bz))) {
+                    m_minions[a].pos.X = ax;
+                    m_minions[a].pos.Z = az;
+                    m_minions[b].pos.X = bx;
+                    m_minions[b].pos.Z = bz;
+                }
             }
         }
         MinionUnit& u = m_minions[a];
@@ -5931,7 +6008,9 @@ void GameWorld::start_fishing() {
     m_fishing_cast_start = m_player_pos + irr::core::vector3df(std::sin(m_model_yaw) * 1.1f, 2.2f, std::cos(m_model_yaw) * 1.1f);
     m_fishing_phase = FishingPhase::Casting;
     m_fishing_phase_timer = 0.42f;
-    m_fishing_wait_duration = randf_range(2.6f, 6.2f);
+    m_fishing_wait_duration = (randf01() < 0.25f)
+        ? randf_range(10.0f, 20.0f)
+        : randf_range(20.0f, 60.0f);
     m_fishing_bite_remaining = 0.0f;
     m_fishing_splash_timer = 0.0f;
 

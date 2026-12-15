@@ -172,6 +172,7 @@ private:
     static constexpr int ACTION_BAR_ROWS = 2;
     static constexpr int ACTION_BAR_SLOTS = ACTION_BAR_COLS * ACTION_BAR_ROWS;
     std::array<std::string, ACTION_BAR_SLOTS> m_slot_abilities;
+    std::array<int, 5> m_minion_command_order{1, 2, 0, 3, 4};
 
     HudModal m_modal = HudModal::None;
     std::string m_rebinding_action;
@@ -196,6 +197,10 @@ private:
     int m_drag_start_x = 0;
     int m_drag_start_y = 0;
     bool m_drag_active = false;
+    int m_drag_minion_command_slot = -1;
+    int m_minion_command_drag_start_x = 0;
+    int m_minion_command_drag_start_y = 0;
+    bool m_drag_minion_command_active = false;
     std::string m_drag_item_source;
     int m_drag_item_index = -1;
     std::string m_drag_item_slot;
