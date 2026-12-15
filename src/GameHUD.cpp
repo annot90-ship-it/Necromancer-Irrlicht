@@ -1999,48 +1999,50 @@ void GameHUD::render_minion_command_panel(int sw, int sh) {
 void GameHUD::render_quest_tracker(int sw, int sh) {
     if (!m_world || !m_driver) return;
     const auto& active = m_world->get_active_quests();
-    std::vector<std::string> kill_lines;
-    for (const ActiveQuestState& aq : active) {
+    struct TrackerEntry { int quest_index; std::string title; std::string progress; };
+    std::vector<TrackerEntry> entries;
+    for (size_t qi = 0; qi < active.size(); ++qi) {
+        const ActiveQuestState& aq = active[qi];
         const QuestDef* def = GameWorld::find_quest_def(aq.quest_id);
         if (!def) continue;
+        std::string progress;
         for (size_t oi = 0; oi < def->objectives.size(); ++oi) {
             const QuestObjectiveDef& obj = def->objectives[oi];
             if (obj.kind != "kill") continue;
             const int cur = (oi < aq.progress.size()) ? aq.progress[oi] : 0;
-            if (cur >= obj.required_count) continue;
             std::string mob_name = obj.label;
             const size_t zone_note = mob_name.find(" (Зона");
             if (zone_note != std::string::npos) mob_name.erase(zone_note);
             for (const char* prefix : {"Убить ", "Сразить ", "Победить ", "Уничтожить "}) {
                 const std::string p = prefix;
-                if (mob_name.rfind(p, 0) == 0) {
-                    mob_name.erase(0, p.size());
-                    break;
-                }
+                if (mob_name.rfind(p, 0) == 0) { mob_name.erase(0, p.size()); break; }
             }
-            kill_lines.push_back(mob_name + "  " + std::to_string(cur) + "/" +
-                                 std::to_string(obj.required_count));
+            if (!progress.empty()) progress += " · ";
+            progress += mob_name + " — " + std::to_string(cur) + "/" + std::to_string(obj.required_count);
         }
+        if (!progress.empty()) entries.push_back({static_cast<int>(qi), def->title, progress});
     }
-    if (kill_lines.empty()) return;
-
-    const int panel_w = 226;
-    const int x = std::max(8, sw - panel_w - 12);
-    const int y = 266;
-    const int line_h = 18;
-    const int max_visible = std::max(1, (sh - y - 12) / line_h);
-    const int visible_count = std::min(static_cast<int>(kill_lines.size()), max_visible);
-    const int panel_h = 8 + visible_count * line_h + 6;
+    if (entries.empty()) return;
+    const int panel_w = 246, x = std::max(8, sw - panel_w - 12), y = 266, row_h = 36;
+    const int max_visible = std::max(1, (sh - y - 12) / row_h);
+    const int visible_count = std::min(static_cast<int>(entries.size()), max_visible);
+    const int panel_h = 8 + visible_count * row_h + 6;
     const irr::core::recti panel(x, y, x + panel_w, y + panel_h);
-    draw_panel(panel, color_f(0.035f, 0.050f, 0.085f, 0.42f),
-               color_f(0.55f, 0.62f, 0.72f, 0.58f), 1);
+    draw_panel(panel, color_f(0.035f, 0.050f, 0.085f, 0.48f), color_f(0.55f, 0.62f, 0.72f, 0.62f), 1);
     m_blocking_rects.push_back(panel);
-
     for (int i = 0; i < visible_count; ++i) {
-        const std::string line = truncate_utf8_px(m_font_11, kill_lines[static_cast<size_t>(i)], panel_w - 16);
-        draw_text(m_font_11, line,
-                  make_rect(x + 8, y + 7 + i * line_h, panel_w - 16, line_h),
-                  color_f(0.94f, 0.96f, 0.99f, 1.0f));
+        const TrackerEntry& entry = entries[static_cast<size_t>(i)];
+        const int row_y = y + 6 + i * row_h;
+        const irr::core::recti row(x + 5, row_y, x + panel_w - 5, row_y + row_h - 1);
+        draw_text(m_font_11, truncate_utf8_px(m_font_11, entry.title, panel_w - 18),
+                  make_rect(row.UpperLeftCorner.X + 4, row_y, panel_w - 18, 16), color_f(0.99f, 0.86f, 0.42f));
+        draw_text(m_font_11, truncate_utf8_px(m_font_11, entry.progress, panel_w - 18),
+                  make_rect(row.UpperLeftCorner.X + 4, row_y + 16, panel_w - 18, 16), color_f(0.94f, 0.96f, 0.99f));
+        m_click_zones.push_back(ClickZone{row, [this, quest_index = entry.quest_index]() {
+            m_quest_log_index = quest_index;
+            m_modal = HudModal::QuestLog;
+            release_mouse_look();
+        }, nullptr, nullptr});
     }
 }
 
@@ -2334,6 +2336,7 @@ void GameHUD::render_action_bar(int sw, int sh) {
         }
 
         const ActionAbilityDef& def = it->second;
+        if (hov) set_ability_tooltip(def);
         const bool fishing_bite = (ab_id == "fishing_rod" && m_world->is_fishing_bite_active());
         const bool is_active_toggle =
             (ab_id == "auto_attack" && m_world->is_auto_attack_enabled()) ||
@@ -4405,7 +4408,7 @@ void GameHUD::render_tooltip(int sw, int sh) {
     if (ty + th > sh - 10) ty = std::max(10, sh - th - 10);
 
     const irr::core::recti tr(tx, ty, tx + tw, ty + th);
-    draw_panel(tr, color_f(0.03f, 0.05f, 0.09f, 0.98f), m_tooltip.border_col, 2);
+    draw_panel(tr, color_f(0.03f, 0.05f, 0.09f, 0.90f), m_tooltip.border_col, 1);
 
     int y = ty + 8;
     draw_text(m_font_14, m_tooltip.title, make_rect(tx + 10, y, tw - 20, 20), m_tooltip.title_col);
@@ -4413,7 +4416,7 @@ void GameHUD::render_tooltip(int sw, int sh) {
     draw_text(m_font_11, m_tooltip.sub, make_rect(tx + 10, y, tw - 20, 16), color_f(0.72f, 0.78f, 0.86f));
     y += 20;
     for (const auto& sl : stats_lines) {
-        draw_text(m_font_11, sl, make_rect(tx + 10, y, tw - 20, 16), color_f(0.32f, 0.90f, 0.54f));
+        draw_text(m_font_11, sl, make_rect(tx + 10, y, tw - 20, 16), color_f(0.94f, 0.96f, 0.99f));
         y += 17;
     }
     if (!cmp_lines.empty()) {
@@ -4550,7 +4553,11 @@ void GameHUD::set_ability_tooltip(const ActionAbilityDef& def) {
     m_tooltip.title_col = lighten_col(def.color, 0.25f);
     m_tooltip.title = def.full_name;
     m_tooltip.sub = (def.cost != "0") ? ("Стоимость: " + def.cost + " маны") : "Без затрат маны";
-    const std::vector<int> ability_line_widths(10, 290);
+    if (!def.cd_key.empty()) {
+        const float cooldown = m_world ? m_world->get_ability_max_cooldown(def.cd_key) : 0.0f;
+        if (cooldown > 0.0f) m_tooltip.sub += " · Перезарядка: " + std::to_string(static_cast<int>(std::lround(cooldown))) + " сек.";
+    }
+    const std::vector<int> ability_line_widths(20, 320);
     const auto ability_lines = wrap_utf8_lines(m_font_11, def.desc, ability_line_widths);
     for (const std::string& line : ability_lines) {
         if (!m_tooltip.stats.empty()) m_tooltip.stats += "\n";

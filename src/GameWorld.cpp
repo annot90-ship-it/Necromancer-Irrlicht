@@ -2497,11 +2497,29 @@ void GameWorld::update_minions(float delta) {
         u.clip_hold_timer = std::max(0.0f, u.clip_hold_timer - delta);
         u.ai_timer -= delta;
 
-        if (m_minion_command_mode == MinionCommandMode::FollowOnly ||
-            m_minion_command_mode == MinionCommandMode::Patrol) {
+        if (m_minion_command_mode == MinionCommandMode::FollowOnly) {
             u.cached_target_idx = -1;
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
+        } else if (m_minion_command_mode == MinionCommandMode::Patrol) {
+            if (u.cached_target_idx >= 0 &&
+                (u.cached_target_idx >= static_cast<int>(m_enemies.size()) ||
+                 m_enemies[static_cast<size_t>(u.cached_target_idx)].dead ||
+                 m_enemies[static_cast<size_t>(u.cached_target_idx)].is_culled)) u.cached_target_idx = -1;
+            if (u.cached_target_idx < 0 && u.ai_timer <= 0.0f) {
+                u.ai_timer = 0.18f;
+                for (int enemy_idx : m_active_enemy_indices) {
+                    if (enemy_idx < 0 || enemy_idx >= static_cast<int>(m_enemies.size())) continue;
+                    const EnemyUnit& enemy = m_enemies[static_cast<size_t>(enemy_idx)];
+                    if (enemy.dead || enemy.is_culled || enemy.cached_target_kind != 2 ||
+                        enemy.cached_target_minion < 0 || enemy.cached_target_minion >= static_cast<int>(m_minions.size())) continue;
+                    if (enemy.pos.getDistanceFromSQ(u.pos) <= 36.0f * 36.0f) {
+                        u.cached_target_idx = enemy_idx;
+                        u.patrol_has_target = false;
+                        break;
+                    }
+                }
+            }
         } else if (m_minion_command_mode == MinionCommandMode::DefendNecromancer) {
             if (u.cached_target_idx >= 0) {
                 const EnemyUnit& current = m_enemies[static_cast<size_t>(u.cached_target_idx)];
@@ -2636,10 +2654,10 @@ void GameWorld::update_minions(float delta) {
         float desired_move_speed = u.move_speed * move_speed_mult;
         const float eff_run_speed = u.run_speed * move_speed_mult;
 
-        if (m_minion_command_mode == MinionCommandMode::Patrol && u.action_lock_timer <= 0.0f) {
+        if (m_minion_command_mode == MinionCommandMode::Patrol && u.cached_target_idx < 0 && u.action_lock_timer <= 0.0f) {
             u.patrol_wait_timer = std::max(0.0f, u.patrol_wait_timer - delta);
             if (u.patrol_has_target &&
-                std::hypot(u.patrol_target.X - m_player_pos.X, u.patrol_target.Z - m_player_pos.Z) > 10.0f) {
+                std::hypot(u.patrol_target.X - m_player_pos.X, u.patrol_target.Z - m_player_pos.Z) > 32.0f) {
                 u.patrol_has_target = false;
             }
             if (u.patrol_has_target &&
@@ -2651,7 +2669,7 @@ void GameWorld::update_minions(float delta) {
                 bool found_patrol_point = false;
                 for (int attempt = 0; attempt < 18; ++attempt) {
                     const float angle = u.patrol_phase + static_cast<float>(attempt) * 0.71f;
-                    const float radius = randf_range(4.0f, 10.0f);
+                    const float radius = randf_range(20.0f, 30.0f);
                     const float patrol_x = m_player_pos.X + std::cos(angle) * radius;
                     const float patrol_z = m_player_pos.Z + std::sin(angle) * radius;
                     if (!is_dry_position(patrol_x, patrol_z) ||
@@ -3656,6 +3674,7 @@ void GameWorld::damage_enemy(int enemy_idx, float amount, int source_kind, bool 
     const float curse_mult = (e.curse_timer > 0.0f) ? (1.0f + e.curse_vuln + curse_army_bonus) : 1.0f;
     const float applied = std::max(1.0f, amount * curse_mult);
     e.hp = std::max(0.0f, e.hp - applied);
+    e.last_damage_source_kind = source_kind;
     e.hit_flash_timer = 0.22f;
     e.player_aggro_timer = std::max(e.player_aggro_timer, (source_kind == 0) ? 14.0f : 12.0f);
     if (is_crit && !m_dead) {
@@ -3704,7 +3723,10 @@ void GameWorld::on_enemy_killed(EnemyUnit& e) {
     const auto drops = LootSystem::roll_drops_for_kill(e.zone_level, e.tier, e.mob_level);
     if (gold <= 0 && drops.empty()) return;
 
-    if (m_auto_loot_enabled) {
+    if (m_minion_command_mode == MinionCommandMode::Patrol && e.last_damage_source_kind == 1) {
+        auto leftover = grant_loot_bundle(gold, drops);
+        if (!leftover.empty()) spawn_loot_pickup(e.pos, 0, leftover);
+    } else if (m_auto_loot_enabled) {
         auto leftover = grant_loot_bundle(gold, drops);
         if (!leftover.empty()) {
             spawn_loot_pickup(e.pos, 0, leftover);
