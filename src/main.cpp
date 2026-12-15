@@ -1,101 +1,178 @@
-#include <irrlicht.h>
+#include "AudioSystem.hpp"
+#include "Common.hpp"
+#include "GameHUD.hpp"
+#include "GameWorld.hpp"
 
+#include <chrono>
 #include <cstdio>
-#include <vector>
+#include <thread>
 
-using namespace irr;
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#endif
 
-int main() {
-    SIrrlichtCreationParameters params;
-    params.DriverType = video::EDT_DIRECT3D9;
-    params.WindowSize = core::dimension2du(1280, 720);
+namespace {
+
+void ensure_assets_working_directory() {
+#ifdef _WIN32
+    wchar_t exe_path[MAX_PATH] = {};
+    const DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return;
+
+    std::wstring dir(exe_path, len);
+    const size_t slash = dir.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return;
+    dir.resize(slash);
+
+    auto has_assets = [](const std::wstring& base) -> bool {
+        const std::wstring probe = base + L"\\assets\\ui\\font\\font_ru_14.xml";
+        const DWORD attrs = GetFileAttributesW(probe.c_str());
+        return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+    };
+
+    if (has_assets(dir)) {
+        SetCurrentDirectoryW(dir.c_str());
+        return;
+    }
+
+    // Check up to 2 parent directories when launched from IDE build/Release folder
+    std::wstring cur = dir;
+    for (int i = 0; i < 2; ++i) {
+        const size_t pslash = cur.find_last_of(L"\\/");
+        if (pslash == std::wstring::npos) break;
+        cur.resize(pslash);
+        if (has_assets(cur)) {
+            SetCurrentDirectoryW(cur.c_str());
+            return;
+        }
+    }
+    SetCurrentDirectoryW(dir.c_str());
+#endif
+}
+
+} // namespace
+
+#ifdef _WIN32
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
+#else
+int main()
+#endif
+{
+    ensure_assets_working_directory();
+
+#ifdef _WIN32
+    timeBeginPeriod(1);
+#endif
+
+    irr::SIrrlichtCreationParameters params;
+    params.DriverType = irr::video::EDT_DIRECT3D9;
+    params.WindowSize = irr::core::dimension2du(1280, 720);
     params.Bits = 32;
-    params.ZBufferBits = 16;
+    params.ZBufferBits = 24;
     params.Fullscreen = false;
     params.Stencilbuffer = false;
     params.Vsync = false;
     params.AntiAlias = 0;
-    params.EventReceiver = nullptr;
 
-    IrrlichtDevice* device = createDeviceEx(params);
+    irr::IrrlichtDevice* device = irr::createDeviceEx(params);
     if (!device) {
-        std::fprintf(stderr,
-            "Could not create the Direct3D 9 device. "
-            "Check that the linked Irrlicht build includes D3D9 support.\n");
+        params.DriverType = irr::video::EDT_OPENGL;
+        device = irr::createDeviceEx(params);
+    }
+    if (!device) {
+#ifdef _WIN32
+        timeEndPeriod(1);
+#endif
         return 1;
     }
 
-    device->setWindowCaption(L"Necromancer - Irrlicht / Direct3D 9");
-    device->getCursorControl()->setVisible(false);
+    device->setResizable(true);
+    device->setWindowCaption(necro::to_irr_wstr("Некромант: Повелитель Плети — Irrlicht Direct3D 9").c_str());
 
-    video::IVideoDriver* driver = device->getVideoDriver();
-    scene::ISceneManager* smgr = device->getSceneManager();
+    irr::video::IVideoDriver* driver = device->getVideoDriver();
+    irr::scene::ISceneManager* smgr = device->getSceneManager();
 
-    // Simple untextured ground: deliberately cheap geometry for the first test.
-    scene::ISceneNode* ground = smgr->addCubeSceneNode(
-        1.0f, nullptr, -1, core::vector3df(0.0f, -1.0f, 0.0f),
-        core::vector3df(0.0f, 0.0f, 0.0f),
-        core::vector3df(220.0f, 2.0f, 220.0f));
-    if (ground) {
-        ground->setMaterialFlag(video::EMF_LIGHTING, false);
-        ground->setMaterialFlag(video::EMF_BACK_FACE_CULLING, false);
-        ground->getMaterial(0).DiffuseColor = video::SColor(255, 65, 75, 62);
+    if (driver) {
+        driver->setTextureCreationFlag(irr::video::ETCF_ALWAYS_32_BIT, true);
     }
 
-    // Placeholder units. Later benchmark stages will replace these with
-    // shared animated meshes and instanced/batched rendering where possible.
-    constexpr int unitCount = 30;
-    std::vector<scene::ISceneNode*> units;
-    units.reserve(unitCount);
+    necro::AudioSystem audio;
+    audio.init();
 
-    for (int i = 0; i < unitCount; ++i) {
-        const int row = i / 6;
-        const int col = i % 6;
-        auto* unit = smgr->addCubeSceneNode(
-            1.0f, nullptr, -1,
-            core::vector3df(static_cast<f32>(col) * 5.0f - 12.5f,
-                            1.0f,
-                            static_cast<f32>(row) * 5.0f + 12.0f),
-            core::vector3df(0.0f, 0.0f, 0.0f),
-            core::vector3df(1.2f, 2.0f, 1.2f));
-        if (unit) {
-            unit->setMaterialFlag(video::EMF_LIGHTING, false);
-            unit->getMaterial(0).DiffuseColor =
-                video::SColor(255, 105, 115, 145);
-            units.push_back(unit);
-        }
-    }
+    necro::GameWorld world(device, &audio);
+    world.init();
 
-    scene::ICameraSceneNode* camera = smgr->addCameraSceneNodeFPS(
-        nullptr, 100.0f, 0.5f);
-    if (camera) {
-        camera->setPosition(core::vector3df(0.0f, 8.0f, -28.0f));
-        camera->setTarget(core::vector3df(0.0f, 0.0f, 10.0f));
-        camera->setFarValue(500.0f);
-    }
+    necro::GameHUD hud(device, &world, &audio);
+    hud.init();
+    device->setEventReceiver(&hud);
 
-    u32 lastCaptionUpdate = device->getTimer()->getTime();
+    auto prev_clock = std::chrono::steady_clock::now();
+    irr::s32 last_fps_title = -1;
+    double title_timer = 0.0;
+
+    const irr::video::SColor sky_bg(255, 118, 134, 152);
+
     while (device->run()) {
+        const auto frame_start = std::chrono::steady_clock::now();
+        float delta = std::chrono::duration<float>(frame_start - prev_clock).count();
+        prev_clock = frame_start;
+        delta = necro::clampf(delta, 0.0005f, 0.05f);
+
         if (device->isWindowActive()) {
-            driver->beginScene(true, true, video::SColor(255, 92, 125, 155));
-            smgr->drawAll();
-            driver->endScene();
+            audio.update(delta);
+            world.update(delta, hud.get_keybinds(), hud.get_key_down_state(), hud.is_ui_blocking_world());
+            hud.update(delta);
+
+            if (driver && smgr) {
+                driver->beginScene(true, true, sky_bg);
+                smgr->drawAll();
+                hud.render();
+                driver->endScene();
+
+                title_timer += delta;
+                if (title_timer >= 0.4) {
+                    title_timer = 0.0;
+                    const irr::s32 fps = driver->getFPS();
+                    if (fps != last_fps_title) {
+                        last_fps_title = fps;
+                        char title_buf[160];
+                        snprintf(title_buf, sizeof(title_buf),
+                                      "Некромант: Повелитель Плети (Irrlicht D3D9) | FPS: %d | Примитивы: %u | Армия: %d",
+                                      fps, driver->getPrimitiveCountDrawn(), world.get_army_count());
+                        device->setWindowCaption(necro::to_irr_wstr(title_buf).c_str());
+                    }
+                }
+            }
+        } else {
+            device->yield();
         }
 
-        const u32 now = device->getTimer()->getTime();
-        if (now - lastCaptionUpdate >= 500) {
-            const s32 fps = driver->getFPS();
-            core::stringw caption = L"Necromancer | FPS: ";
-            caption += core::stringw(fps);
-            caption += L" | Units: ";
-            caption += core::stringw(static_cast<s32>(units.size()));
-            caption += L" | Primitives: ";
-            caption += core::stringw(static_cast<s32>(driver->getPrimitiveCountDrawn()));
-            device->setWindowCaption(caption.c_str());
-            lastCaptionUpdate = now;
+        const int fps_lim = hud.get_fps_limit();
+        if (fps_lim > 0) {
+            const auto target_dur = std::chrono::duration<double>(1.0 / static_cast<double>(fps_lim));
+            const auto elapsed = std::chrono::steady_clock::now() - frame_start;
+            if (elapsed < target_dur) {
+                const auto rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(target_dur - elapsed).count();
+                if (rem_ms > 1) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(rem_ms - 1));
+                }
+            }
         }
     }
 
+    device->setEventReceiver(nullptr);
+    audio.shutdown();
     device->drop();
+
+#ifdef _WIN32
+    timeEndPeriod(1);
+#endif
     return 0;
 }

@@ -1,12 +1,13 @@
-name: Build Necromancer Windows x86
+name: Build Necromancer Windows (x64 & x86)
 
 on:
   push:
-    branches: [main]
     paths:
       - "CMakeLists.txt"
       - "src/**"
-      - ".github/workflows/windows-x86.yml"
+      - "third_party/**"
+      - "assets/**"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
@@ -14,7 +15,21 @@ permissions:
 
 jobs:
   build:
+    name: Windows ${{ matrix.arch }}
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            cmake_arch: x64
+            sdk_pattern: "Win64|x64"
+            artifact_name: Necromancer-Windows-x64
+          - arch: x86
+            cmake_arch: Win32
+            sdk_pattern: "Win32|x86"
+            artifact_name: Necromancer-Windows-x86
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,11 +41,9 @@ jobs:
           $url = "https://downloads.sourceforge.net/project/irrlicht/Irrlicht%20SDK/1.8/1.8.5/irrlicht-1.8.5.zip?use_mirror=gigenet"
           & curl.exe --location --fail --silent --show-error --retry 3 --output $zip $url
           if ($LASTEXITCODE -ne 0) { throw "Irrlicht SDK download failed." }
-
           $expectedHash = "effb7beed3985099ce2315a959c639b4973aac8210f61e354475a84105944f3d"
           $actualHash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualHash -ne $expectedHash) { throw "Irrlicht SDK checksum mismatch." }
-
           $sdkDir = "$env:RUNNER_TEMP/irrlicht-sdk"
           Expand-Archive -LiteralPath $zip -DestinationPath $sdkDir -Force
           $header = Get-ChildItem $sdkDir -Recurse -File -Filter irrlicht.h | Select-Object -First 1
@@ -38,20 +51,20 @@ jobs:
           $root = $header.Directory.Parent
           "IRRLICHT_ROOT=$($root.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Locate Win32 library
+      - name: Locate ${{ matrix.arch }} Irrlicht library
         shell: pwsh
         run: |
           $lib = Get-ChildItem $env:IRRLICHT_ROOT -Recurse -File -Filter Irrlicht.lib |
-            Where-Object { $_.FullName -match "Win32|x86" } |
+            Where-Object { $_.FullName -match "${{ matrix.sdk_pattern }}" } |
             Select-Object -First 1
           if (-not $lib) {
             Get-ChildItem $env:IRRLICHT_ROOT -Recurse -File -Include *.lib | Select-Object -ExpandProperty FullName
-            throw "No Win32 Irrlicht.lib found in the SDK."
+            throw "No ${{ matrix.arch }} Irrlicht.lib found in the SDK."
           }
           "IRRLICHT_LIBRARY=$($lib.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Configure Win32 Release
-        run: cmake -S . -B build -A Win32 "-DIRRLICHT_ROOT=$env:IRRLICHT_ROOT" "-DIRRLICHT_LIBRARY=$env:IRRLICHT_LIBRARY"
+      - name: Configure ${{ matrix.arch }} Release
+        run: cmake -S . -B build -A ${{ matrix.cmake_arch }} "-DIRRLICHT_ROOT=$env:IRRLICHT_ROOT" "-DIRRLICHT_LIBRARY=$env:IRRLICHT_LIBRARY"
 
       - name: Compile
         run: cmake --build build --config Release --parallel
@@ -62,16 +75,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path out/Necromancer | Out-Null
           Copy-Item build/Release/Necromancer.exe out/Necromancer/
           $dll = Get-ChildItem $env:IRRLICHT_ROOT -Recurse -File -Filter Irrlicht.dll |
-            Where-Object { $_.FullName -match "Win32|x86" } |
+            Where-Object { $_.FullName -match "${{ matrix.sdk_pattern }}" } |
             Select-Object -First 1
-          if ($dll) { Copy-Item $dll.FullName out/Necromancer/ }
+          if (-not $dll) {
+            throw "No ${{ matrix.arch }} Irrlicht.dll found in the SDK."
+          }
+          Copy-Item $dll.FullName out/Necromancer/
+          Copy-Item -Recurse assets out/Necromancer/assets
           Copy-Item README.md out/Necromancer/README.txt
-          Compress-Archive -Path out/Necromancer/* -DestinationPath out/Necromancer-Windows-x86.zip -Force
+          Compress-Archive -Path out/Necromancer/* -DestinationPath "out/${{ matrix.artifact_name }}.zip" -Force
 
       - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
-          name: Necromancer-Windows-x86
-          path: out/Necromancer-Windows-x86.zip
+          name: ${{ matrix.artifact_name }}
+          path: out/${{ matrix.artifact_name }}.zip
           if-no-files-found: error
           retention-days: 14
