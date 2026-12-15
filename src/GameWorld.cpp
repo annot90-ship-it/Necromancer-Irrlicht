@@ -3726,7 +3726,7 @@ void GameWorld::on_enemy_killed(EnemyUnit& e) {
     if (m_minion_command_mode == MinionCommandMode::Patrol && e.last_damage_source_kind == 1) {
         auto leftover = grant_loot_bundle(gold, drops);
         if (!leftover.empty()) spawn_loot_pickup(e.pos, 0, leftover);
-    } else if (m_auto_loot_enabled) {
+    } else if (m_auto_loot_enabled && e.last_damage_source_kind != 1) {
         auto leftover = grant_loot_bundle(gold, drops);
         if (!leftover.empty()) {
             spawn_loot_pickup(e.pos, 0, leftover);
